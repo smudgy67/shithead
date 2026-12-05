@@ -553,11 +553,14 @@ function advance(){
   beginTurn();
 }
 
-function doPlay(pi,zone,idxs){
+// upx: face-up cards of the same rank played in the same set as your last hand cards (deck empty)
+function doPlay(pi,zone,idxs,upx){
   const p=S.players[pi];
   const cards=[...idxs].sort((a,b)=>b-a).map(i=>p[zone].splice(i,1)[0]);
+  if(upx&&upx.length&&zone==='hand'){cards.push(...[...upx].sort((a,b)=>b-a).map(i=>p.up.splice(i,1)[0]));zone='up'}
+  else upx=null;
   S.pile.push(...cards);S.lastPlay={pi,cards:cards.map(c=>({...c}))};fx('play',{pi,n:cards.length,r:cards[0].r});forget(pi,cards);
-  log(`${p.name} played ${describe(cards)}${zone==='up'?' from the table':''}.`);
+  log(`${p.name} played ${describe(cards)}${upx?' from hand and table':zone==='up'?' from the table':''}.`);
   afterPlay(pi,cards,zone);
 }
 
@@ -638,7 +641,7 @@ function aiMove(){
   const pi=S.turn,p=S.players[pi];
   if(p.type!=='cpu')return;
   const m=aiChoice(pi,S.level||'normal');
-  if(m.kind==='flip')flip(pi,m.idx);else if(m.kind==='pickup')pickUp(pi);else doPlay(pi,m.zone,m.idx);
+  if(m.kind==='flip')flip(pi,m.idx);else if(m.kind==='pickup')pickUp(pi);else doPlay(pi,m.zone,m.idx,m.upx);
 }
 // card counting for the hard computer
 function remember2(pi,cards){S.known=S.known||{};S.known[pi]=(S.known[pi]||[]).concat(cards.map(c=>c.id))}
@@ -709,6 +712,8 @@ function aiChoice(pi,level,calm){
   else r=(level==='hard'&&(topRank()||0)>=10?[8,JOKER,2,10]:[2,8,JOKER,10]).find(x=>ranks.includes(x));
   const idx=cards.map((c,i)=>c.r===r?i:-1).filter(i=>i>=0);
   if(level==='easy'&&!calm&&idx.length>1&&Math.random()<0.4)idx.length=1;
+  // your last hand cards can take matching face-up cards with them once the deck is gone
+  if(z==='hand'&&!S.deck.length&&idx.length===cards.length){const upx=p.up.map((c,i)=>c.r===r?i:-1).filter(i=>i>=0);if(upx.length)return{kind:'play',zone:z,idx,upx}}
   return{kind:'play',zone:z,idx};
 }
 
@@ -731,6 +736,7 @@ function onCard(zone,i){
   if(S.phase!=='play'||S.turn!==S.viewer||p.type!=='human')return;
   const z=zoneOf(p);
   if(zone==='down'&&z==='up'&&exposedDown(p).includes(i)){flip(S.viewer,i);return}
+  if(zone==='up'&&z==='hand'&&upMatch(p).includes(i)){const u=sel.upx||[];sel.upx=u.includes(i)?u.filter(x=>x!==i):[...u,i];if(!sel.upx.length)delete sel.upx;render();return}
   if(zone!==z){nudge(zone,i);return}
   if(z==='down'){flip(S.viewer,i);return}
   const c=p[z][i];
@@ -744,6 +750,7 @@ function onCard(zone,i){
   if(!okPlay(p,z,c.r)){if(c.r===11&&canPlay(11))hintMsg=`You've nothing to follow that jack with (a ${jTxt()}), so it can't go.`;nudge(zone,i);return}
   if(sel.zone===z&&sel.idx.length&&p[z][sel.idx[0]].r===c.r){
     sel.idx=sel.idx.includes(i)?sel.idx.filter(x=>x!==i):[...sel.idx,i];
+    if(sel.upx&&!upMatch(p).length)delete sel.upx;
     if(!sel.idx.length)sel.zone=null;
   }else{
     sel={zone:z,idx:p[z].map((x,j)=>x.r===c.r?j:-1).filter(j=>j>=0)};
@@ -781,7 +788,7 @@ function act(a,el){
   if(a==='again-online'){hostAgain();return}
   if(a==='play'){
     if(!(sel.idx.length&&S.turn===S.viewer))return;
-    const fids=sel.fids;doPlay(S.viewer,sel.zone,sel.idx);
+    const fids=sel.fids;doPlay(S.viewer,sel.zone,sel.idx,sel.upx);
     if(fids&&S.phase==='play'&&S.turn===S.viewer&&S.follow===S.viewer){
       const p=S.players[S.viewer],z=zoneOf(p);
       const idx=z&&z!=='down'?p[z].map((c,i)=>fids.includes(c.id)?i:-1).filter(i=>i>=0):[];
@@ -853,6 +860,11 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 
 const openCards=()=>appSet.debug==='on'&&!ON;
 function jackFollowable(c,zone){return !!(S&&S.jacks&&sel.zone===zone&&sel.idx.length&&S.players[S.viewer][zone][sel.idx[0]]&&S.players[S.viewer][zone][sel.idx[0]].r===11&&c.r>=12)}
+// face-up cards that can join the selected hand cards: the selection is your whole hand, one rank, and the deck is empty
+function upMatch(p){
+  if(!S||S.phase!=='play'||S.deck.length||sel.zone!=='hand'||!sel.idx.length||sel.fids||sel.idx.length!==p.hand.length)return[];
+  const r=p.hand[sel.idx[0]].r;return p.up.map((c,i)=>c.r===r?i:-1).filter(i=>i>=0);
+}
 function slotsHTML(p,interactive,zoneActive){
   let h='<div class="slots">';
   const ex=zoneActive==='up'?exposedDown(p):[];
@@ -869,7 +881,8 @@ function slotsHTML(p,interactive,zoneActive){
       if(interactive){
         if(S.phase==='swap')cls+=' ok'+(sel.zone==='up'&&sel.idx[0]===i?' swapsel':'');
         else if(zoneActive==='up')cls+=okPlay(p,'up',c.r)||jackFollowable(c,'up')?' ok':' dim';
-        if(S.phase==='play'&&(sel.zone==='up'&&sel.idx.includes(i)||(sel.fids||[]).includes(c.id)))cls+=' sel';
+        else if(zoneActive==='hand'&&upMatch(p).includes(i))cls+=' ok';
+        if(S.phase==='play'&&(sel.zone==='up'&&sel.idx.includes(i)||(sel.fids||[]).includes(c.id)||(sel.upx||[]).includes(i)))cls+=' sel';
         if(nudgeId==='up:'+i)cls+=' nudge';
       }
       h+=cardHTML(c,{cls,zone:interactive?'up':null,i});
@@ -959,6 +972,7 @@ function rulesHTML(){
     <li>With the 7 rule on, a 7 forces the next player to play 7 or lower.</li>
     <li>With invisible 8s on, an 8 plays on anything and the next player plays on the card beneath it.</li>
     <li>Cacky jack: whoever lays a jack (or several jacks) must follow it straight away, in the same turn, with a J, Q, K, A or joker. Several of one rank are fine, such as two jacks then two queens. Following with another jack means following again. If you can't follow, you pick up the pile. You can only lay a jack if you can follow it from cards you already hold, because you draw from the deck after your go; if you can't, the jack doesn't count as a move and you pick up. If you only have face-down cards left, you flip one: a J, Q, K, A or joker plays (another jack means flip again), anything else and you pick up. The exception: jacks that are your very last cards, with nothing left in your hand, face-up or face-down, need no follow-up, and the next player plays on the jack. 2s, 8s and 10s can never go on a jack, even with a joker on top of it.</li>
+    <li>Once the deck is gone, your last hand card(s) can take matching face-up cards with them in the same go, such as an 8 from your hand with the 8 on your table.</li>
     <li>Jack on a jack (a custom rule, on by default): a jack can follow a jack. Switch it off and only a Q, K, A or joker can go on a jack.</li>
     <li>With jokers on, a joker is see-through like an 8: it plays on anything and the next player plays against the card beneath it. A joker can follow a jack, but the jack still shows through, so the next player must also play a J, Q, K, A or joker. With 3 or more players left it also reverses the direction of play.</li>
     <li>The last player still holding cards is the shithead.</li>
@@ -1005,10 +1019,10 @@ function renderGame(){
     const can=hasMove(me);
     if(!can)prompt=blockedJack(me,z)?`Your jack can't go: you've nothing to follow it with (a ${jTxt()}). Pick up the pile.`:`Nothing you hold can go on ${rn(topRank())}. Pick up the pile.`;
     else if(z==='down')prompt=S.jacks&&S.follow===S.viewer?`Follow the jack: flip one of your face-down cards. It needs to be a ${jTxt()}.`:'Flip one of your face-down cards. Good luck.';
-    else if(sel.idx.length)prompt=sel.fids?`Play ${sel.idx.length} × J, then ${sel.fids.length} × ${rn(sel.fr)} on top?`:S.jacks&&me[z][sel.idx[0]].r===11&&me[z].some(c=>c.r>=12)?'Jack selected. Tap a Q, K, A or joker to follow it in the same go, or play the jack on its own and follow after.':`Play ${sel.idx.length} × ${rn(me[z][sel.idx[0]].r)}? Tap a card to leave it out.`;
+    else if(sel.idx.length)prompt=sel.fids?`Play ${sel.idx.length} × J, then ${sel.fids.length} × ${rn(sel.fr)} on top?`:S.jacks&&me[z][sel.idx[0]].r===11&&me[z].some(c=>c.r>=12)?'Jack selected. Tap a Q, K, A or joker to follow it in the same go, or play the jack on its own and follow after.':upMatch(me).length?`Play ${sel.idx.length+(sel.upx||[]).length} × ${rn(me[z][sel.idx[0]].r)}? ${sel.upx?'Tap a card to leave it out.':`Tap your face-up ${rn(me[z][sel.idx[0]].r)} to play it in the same go.`}`:`Play ${sel.idx.length} × ${rn(me[z][sel.idx[0]].r)}? Tap a card to leave it out.`;
     else prompt=z==='up'?(exposedDown(me).length?'Play a face-up card, or flip a face-down card that has nothing on top of it.':'Your hand is empty. Play from your face-up cards.'):'Your turn. Tap a card to select it, or double-click to play it straight away.';
     if(hintMsg&&can){prompt=hintMsg}
-    actions=can?(z==='down'?'':`<button class="btn ghost" data-act="hint" title="Show the best play">💡 Hint</button><button class="btn" data-act="play" ${sel.idx.length?'':'disabled'}>Play${sel.idx.length?` ${sel.idx.length} × ${rn(me[z][sel.idx[0]].r)}`:''}${sel.fids?` + ${sel.fids.length} × ${rn(sel.fr)}`:''}</button>${sel.idx.length?'<button class="btn ghost" data-act="clear">Clear</button>':''}`)
+    actions=can?(z==='down'?'':`<button class="btn ghost" data-act="hint" title="Show the best play">💡 Hint</button><button class="btn" data-act="play" ${sel.idx.length?'':'disabled'}>Play${sel.idx.length?` ${sel.idx.length+(sel.upx||[]).length} × ${rn(me[z][sel.idx[0]].r)}`:''}${sel.fids?` + ${sel.fids.length} × ${rn(sel.fr)}`:''}</button>${sel.idx.length?'<button class="btn ghost" data-act="clear">Clear</button>':''}`)
                :`<button class="btn warn" data-act="pickup">Pick up ${S.pile.length} card${S.pile.length===1?'':'s'}</button>`;
   }else if(S.phase==='play'){
     prompt=me.out?`You're out in ${ordinal(S.finish.indexOf(v)+1)} place. Watching the rest.`:`Waiting for ${esc(S.players[S.turn].name)}…`;
@@ -1241,7 +1255,7 @@ function sendEmote(e){
 function showHint(){
   if(!S||S.turn!==S.viewer)return;
   const m=aiChoice(S.viewer,'hard',true);
-  if(m.kind==='play'){sel={zone:m.zone,idx:m.idx};hintMsg='Hint: this is the play mAIm would make.'}
+  if(m.kind==='play'){sel={zone:m.zone,idx:m.idx};if(m.upx)sel.upx=m.upx;hintMsg='Hint: this is the play mAIm would make.'}
   else if(m.kind==='flip')hintMsg='Hint: flip a face-down card that has nothing on top of it.';
   else hintMsg='Hint: nothing goes. Pick up the pile.';
   render();
