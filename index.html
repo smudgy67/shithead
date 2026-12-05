@@ -416,8 +416,8 @@ let pass=null;              // {pi, why} hand-over cover for pass-and-play
 let timer=null;
 let nudgeId=null;
 let seenBurn=0;
-let setup=loadSetup()||{v:2,count:2,seats:[{name:'You',type:'human'},{name:'mAIm',type:'cpu'},{name:'bobAI',type:'cpu'},{name:'dobAI',type:'cpu'}],seven:true,eights:true,jacks:true,jokers:true};
-for(const k of ['eights','jacks','jokers'])if(setup[k]===undefined)setup[k]=true;
+let setup=loadSetup()||{v:2,count:2,seats:[{name:'You',type:'human'},{name:'mAIm',type:'cpu'},{name:'bobAI',type:'cpu'},{name:'dobAI',type:'cpu'}],seven:true,eights:true,jacks:true,jj:true,jokers:true};
+for(const k of ['eights','jacks','jj','jokers'])if(setup[k]===undefined)setup[k]=true;
 if(setup.level==='nasty')setup.level='hard';
 if(!setup.ruleset)setup.ruleset='custom';
 if(!setup.v){setup.v=2;setup.count=2} // the default became 2 players; switch saved setups over once, then keep the player's choice
@@ -434,7 +434,7 @@ const invisible=r=>r===JOKER||(S.eights&&r===8);
 function topRank(){for(let i=S.pile.length-1;i>=0;i--){const r=S.pile[i].r;if(!invisible(r))return r}return null}
 function canPlay(r){
   const t=topRank();
-  if(S.jacks&&t===11)return r>=11;
+  if(S.jacks&&t===11)return r>=jMin();
   if(r===2||r===10||invisible(r))return true;
   if(t===null)return true;
   if(S.seven&&t===7)return r<=7;
@@ -445,12 +445,15 @@ const slotOf=(c,i)=>c.slot??i;
 function exposedDown(p){return p.down.map((c,i)=>i).filter(i=>!p.up.some((u,j)=>slotOf(u,j)===slotOf(p.down[i],i)))}
 // cacky jack: a jack only counts as a move if it can be followed from cards you already hold (cards drawn from the deck come after your go).
 // the follow can come from the same cards, from your face-up cards once your hand is empty (deck gone), or by flipping face-down cards when nothing else is left
+// jack on a jack (custom rule, on by default): when off, only a Q, K, A or joker goes on a jack
+function jMin(){return S&&S.jj===false?12:11}
+function jTxt(){return S&&S.jj===false?'Q, K, A or joker':'J, Q, K, A or joker'}
 function canFollowJ(p,z){
   if(!S.jacks)return true;
   const cards=p[z];
   if(cards.some(c=>c.r>=12))return true;
   if(cards.some(c=>c.r!==11))return false;
-  if(z==='hand'){if(S.deck.length)return false;if(p.up.length)return p.up.some(c=>c.r>=11)||exposedDown(p).length>0;return true}
+  if(z==='hand'){if(S.deck.length)return false;if(p.up.length)return p.up.some(c=>c.r>=jMin())||exposedDown(p).length>0;return true}
   return true;
 }
 function okPlay(p,z,r){return canPlay(r)&&(r!==11||canFollowJ(p,z))}
@@ -470,7 +473,7 @@ function buildGame(seats,rules){
   if(rules.jokers){deck.push({r:JOKER,s:'★',jc:'red',id:id++},{r:JOKER,s:'★',jc:'black',id:id++})}
   shuffle(deck);
   S={players:seats.map((x,i)=>({name:(x.name||'').trim()||(x.type==='cpu'?CPU_NAMES[i-1]||'Computer':`Player ${i+1}`),type:x.type,uid:x.uid||null,hand:[],up:[],down:[],out:false})),
-     deck,pile:[],burned:0,turn:0,phase:'swap',seven:rules.seven,eights:rules.eights,jacks:rules.jacks,jokers:rules.jokers,dir:1,finish:[],log:[],viewer:0,swapQ:[],flash:null,shithead:null,burnSeq:0,round:1,rev:0,level:rules.level||'normal',evs:[],evSeq:0,gid:Math.random().toString(36).slice(2,8)};seenEv=0;
+     deck,pile:[],burned:0,turn:0,phase:'swap',seven:rules.seven,eights:rules.eights,jacks:rules.jacks,jj:rules.jj!==false,jokers:rules.jokers,dir:1,finish:[],log:[],viewer:0,swapQ:[],flash:null,shithead:null,burnSeq:0,round:1,rev:0,level:rules.level||'normal',evs:[],evSeq:0,gid:Math.random().toString(36).slice(2,8)};seenEv=0;
   for(const k of ['down','up','hand'])for(let i=0;i<3;i++)for(const p of S.players){const c=deck.pop();if(k!=='hand')c.slot=i;p[k].push(c)}
   S.players.forEach(p=>{if(p.type==='cpu')aiSwap(p);sortHand(p)});
 }
@@ -581,10 +584,10 @@ function afterPlay(pi,cards,zone){
   // only a jack that was your very last card (no hand, face-up or face-down left) needs no follow-up: the next player plays on the jack.
   // otherwise you follow from what you have next; with only face-down cards left you flip one, and another jack means flip again
   const lastCards=p.out||(!p.hand.length&&!p.up.length&&!p.down.length);
-  if(!burn&&S.jacks&&cards[0].r===11&&lastCards){S.follow='next';fx('jack',{pi,last:true});log(`Those were ${p.name==='You'?'your':p.name+"'s"} last cards, so no follow-up is needed. Next player: J, Q, K, A or joker.`)}
+  if(!burn&&S.jacks&&cards[0].r===11&&lastCards){S.follow='next';fx('jack',{pi,last:true});log(`Those were ${p.name==='You'?'your':p.name+"'s"} last cards, so no follow-up is needed. Next player: ${jTxt()}.`)}
   if(!burn&&S.jacks&&cards[0].r===11&&!lastCards){
     S.follow=pi;fx('jack',{pi});
-    log(zoneOf(p)==='down'?`${p.name} ${youVerb(p,'have','has')} only face-down cards left, so ${youVerb(p,'you','they')} must flip one: a J, Q, K, A or joker plays, anything else picks up.`:`${p.name} ${youVerb(p,'must','must')} follow the jack with a J, Q, K, A or joker.`);
+    log(zoneOf(p)==='down'?`${p.name} ${youVerb(p,'have','has')} only face-down cards left, so ${youVerb(p,'you','they')} must flip one: a ${jTxt()} plays, anything else picks up.`:`${p.name} ${youVerb(p,'must','must')} follow the jack with a ${jTxt()}.`);
     beginTurn();return;
   }
   if(again&&!p.out)beginTurn();else advance();
@@ -641,7 +644,7 @@ function aiMove(){
 function remember2(pi,cards){S.known=S.known||{};S.known[pi]=(S.known[pi]||[]).concat(cards.map(c=>c.id))}
 function forget(pi,cards){if(S.known&&S.known[pi]){const ids=new Set(cards.map(c=>c.id));S.known[pi]=S.known[pi].filter(x=>!ids.has(x))}}
 function nextIdx(from){const n=S.players.length,d=S.dir||1;let t=from;do{t=(t+d+n)%n}while(S.players[t].out&&t!==from);return t}
-function beats(cr,r){if(S.jacks&&r===11)return cr>=11;if(cr===2||cr===10||invisible(cr))return true;if(S.seven&&r===7)return cr<=7;return cr>=r}
+function beats(cr,r){if(S.jacks&&r===11)return cr>=jMin();if(cr===2||cr===10||invisible(cr))return true;if(S.seven&&r===7)return cr<=7;return cr>=r}
 function unseenFor(pi){
   // every card this player can't see: not in its own hand or table, not face-up anywhere, not on the pile, not burned, not known in someone's hand
   const seen=new Set();const me=S.players[pi];
@@ -738,7 +741,7 @@ function onCard(zone,i){
     if(!sel.fids.length){delete sel.fids;delete sel.fr}
     render();return;
   }
-  if(!okPlay(p,z,c.r)){if(c.r===11&&canPlay(11))hintMsg="You've nothing to follow that jack with (a J, Q, K, A or joker), so it can't go.";nudge(zone,i);return}
+  if(!okPlay(p,z,c.r)){if(c.r===11&&canPlay(11))hintMsg=`You've nothing to follow that jack with (a ${jTxt()}), so it can't go.`;nudge(zone,i);return}
   if(sel.zone===z&&sel.idx.length&&p[z][sel.idx[0]].r===c.r){
     sel.idx=sel.idx.includes(i)?sel.idx.filter(x=>x!==i):[...sel.idx,i];
     if(!sel.idx.length)sel.zone=null;
@@ -760,7 +763,7 @@ function act(a,el){
   if(a==='shame-reset'){saveShame({});render();return}
   if(a==='hint'){showHint();return}
   if(a==='emote'){sendEmote(el.dataset.e);return}
-  if(['seven','eights','jacks','jokers'].includes(a)){setup[a]=el.checked;saveSetup();return}
+  if(['seven','eights','jacks','jj','jokers'].includes(a)){setup[a]=el.checked;saveSetup();return}
   if(a==='deal'){saveSetup();newGame();return}
   if(a==='undo'){stepBack();return}
   if(a==='settings'){renderAppSettings();document.getElementById('settingsSheet').hidden=false;return}
@@ -883,8 +886,8 @@ function needText(){
   const top=S.pile.length?S.pile[S.pile.length-1].r:null;
   const under=effTop();
   const inv=top!==null&&invisible(top)?(under?`The ${top===JOKER?'joker':'8'} on top is see-through, so you're playing on the ${cardName(under)}. `:`The ${top===JOKER?'joker':'8'} on top is see-through. `):'';
-  if(S.jacks&&t===11&&S.follow!=null&&S.follow===S.turn)return['Follow the jack',inv+(S.players[S.turn].type==='cpu'?`${S.players[S.turn].name} must`:'Now')+(zoneOf(S.players[S.turn])==='down'?' flip a face-down card: a J, Q, K, A or joker plays, anything else picks up':' play a J, Q, K, A or joker on it, or pick up')];
-  if(S.jacks&&t===11)return['J, Q, K, A or joker',inv+'Cacky jack: no 2s, 8s or 10s on it'];
+  if(S.jacks&&t===11&&S.follow!=null&&S.follow===S.turn)return['Follow the jack',inv+(S.players[S.turn].type==='cpu'?`${S.players[S.turn].name} must`:'Now')+(zoneOf(S.players[S.turn])==='down'?` flip a face-down card: a ${jTxt()} plays, anything else picks up`:` play a ${jTxt()} on it, or pick up`)];
+  if(S.jacks&&t===11)return[jTxt(),inv+'Cacky jack: no 2s, 8s or 10s on it'];
   if(t===null)return['Any card',inv||'The pile is empty'];
   if(t===2)return['Any card',inv+'A 2 reset the pile'];
   if(S.seven&&t===7)return['7 or lower',inv+wildText()+' also play'];
@@ -925,12 +928,12 @@ function renderSetup(){
 }
 
 // rule sets: classic is fixed, ultra is coming later, custom is the player's own switches (kept in setup.custom)
-const RULE_KEYS=['seven','eights','jacks','jokers'];
-const CLASSIC={seven:true,eights:true,jacks:true,jokers:true};
+const RULE_KEYS=['seven','eights','jacks','jj','jokers'];
+const CLASSIC={seven:true,eights:true,jacks:true,jj:true,jokers:true};
 function setRuleset(rs){
   if(rs==='ultra')return;
   if(rs==='classic'&&setup.ruleset!=='classic'){setup.custom=Object.fromEntries(RULE_KEYS.map(k=>[k,!!setup[k]]));Object.assign(setup,CLASSIC)}
-  if(rs==='custom'&&setup.ruleset==='classic'){Object.assign(setup,setup.custom||{seven:true,eights:true,jacks:true,jokers:true})}
+  if(rs==='custom'&&setup.ruleset==='classic'){Object.assign(setup,{seven:true,eights:true,jacks:true,jj:true,jokers:true,...(setup.custom||{})})}
   setup.ruleset=rs;saveSetup();
 }
 function togglesHTML(){
@@ -943,6 +946,7 @@ function togglesHTML(){
       <label class="toggle"><input type="checkbox" id="seven" data-act="seven" ${setup.seven?'checked':''} ${locked}><span>7 means 7 or lower<small>After a 7, the next player must play a 7 or lower. The magic cards (2, 8, 10 and jokers) still go on it.</small></span></label>
       <label class="toggle"><input type="checkbox" id="eights" data-act="eights" ${setup.eights?'checked':''} ${locked}><span>8s are invisible<small>An 8 plays on anything, and the next player plays on the card beneath it.</small></span></label>
       <label class="toggle"><input type="checkbox" id="jacks" data-act="jacks" ${setup.jacks?'checked':''} ${locked}><span>Cacky jack<small>Whoever lays a jack (or several) must straight away lay a J, Q, K, A or joker on top, one or more of a rank. A jack only counts as playable if they can follow it from cards they already hold (they draw from the deck after the follow-up). If they can't, they pick up the pile. With only face-down cards left, they flip one to follow. Only jacks that are their very last cards need no follow-up. 2s, 8s and 10s never go on a jack.</small></span></label>
+      <label class="toggle"><input type="checkbox" id="jj" data-act="jj" ${setup.jj!==false?'checked':''} ${locked}><span>Jack on a jack<small>On: a jack can follow a jack, and then needs following again with a J, Q, K, A or joker. Off: only a Q, K, A or joker can go on a jack.</small></span></label>
       <label class="toggle"><input type="checkbox" id="jokers" data-act="jokers" ${setup.jokers?'checked':''} ${locked}><span>Jokers<small>Two jokers in the deck. A joker is invisible, plays on anything, and with 3 or more players it reverses the direction of play.</small></span></label>`;
 }
 function rulesHTML(){
@@ -955,6 +959,7 @@ function rulesHTML(){
     <li>With the 7 rule on, a 7 forces the next player to play 7 or lower.</li>
     <li>With invisible 8s on, an 8 plays on anything and the next player plays on the card beneath it.</li>
     <li>Cacky jack: whoever lays a jack (or several jacks) must follow it straight away, in the same turn, with a J, Q, K, A or joker. Several of one rank are fine, such as two jacks then two queens. Following with another jack means following again. If you can't follow, you pick up the pile. You can only lay a jack if you can follow it from cards you already hold, because you draw from the deck after your go; if you can't, the jack doesn't count as a move and you pick up. If you only have face-down cards left, you flip one: a J, Q, K, A or joker plays (another jack means flip again), anything else and you pick up. The exception: jacks that are your very last cards, with nothing left in your hand, face-up or face-down, need no follow-up, and the next player plays on the jack. 2s, 8s and 10s can never go on a jack, even with a joker on top of it.</li>
+    <li>Jack on a jack (a custom rule, on by default): a jack can follow a jack. Switch it off and only a Q, K, A or joker can go on a jack.</li>
     <li>With jokers on, a joker is see-through like an 8: it plays on anything and the next player plays against the card beneath it. A joker can follow a jack, but the jack still shows through, so the next player must also play a J, Q, K, A or joker. With 3 or more players left it also reverses the direction of play.</li>
     <li>The last player still holding cards is the shithead.</li>
   </ul><p style="margin:8px 0 0">On a computer: double-click a card to play it, Enter plays your selection, P picks up the pile, Esc clears your selection.</p></details>`;
@@ -998,8 +1003,8 @@ function renderGame(){
     }
   }else if(myTurn){
     const can=hasMove(me);
-    if(!can)prompt=blockedJack(me,z)?`Your jack can't go: you've nothing to follow it with (a J, Q, K, A or joker). Pick up the pile.`:`Nothing you hold can go on ${rn(topRank())}. Pick up the pile.`;
-    else if(z==='down')prompt=S.jacks&&S.follow===S.viewer?'Follow the jack: flip one of your face-down cards. It needs to be a J, Q, K, A or joker.':'Flip one of your face-down cards. Good luck.';
+    if(!can)prompt=blockedJack(me,z)?`Your jack can't go: you've nothing to follow it with (a ${jTxt()}). Pick up the pile.`:`Nothing you hold can go on ${rn(topRank())}. Pick up the pile.`;
+    else if(z==='down')prompt=S.jacks&&S.follow===S.viewer?`Follow the jack: flip one of your face-down cards. It needs to be a ${jTxt()}.`:'Flip one of your face-down cards. Good luck.';
     else if(sel.idx.length)prompt=sel.fids?`Play ${sel.idx.length} × J, then ${sel.fids.length} × ${rn(sel.fr)} on top?`:S.jacks&&me[z][sel.idx[0]].r===11&&me[z].some(c=>c.r>=12)?'Jack selected. Tap a Q, K, A or joker to follow it in the same go, or play the jack on its own and follow after.':`Play ${sel.idx.length} × ${rn(me[z][sel.idx[0]].r)}? Tap a card to leave it out.`;
     else prompt=z==='up'?(exposedDown(me).length?'Play a face-up card, or flip a face-down card that has nothing on top of it.':'Your hand is empty. Play from your face-up cards.'):'Your turn. Tap a card to select it, or double-click to play it straight away.';
     if(hintMsg&&can){prompt=hintMsg}
