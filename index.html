@@ -1484,10 +1484,12 @@ const FONTS=[["space grotesk","Space Grotesk"],["playfair display","Playfair Dis
 const GLOWS=[["#e53935","red"],["#f08a24","orange"],["#f2d21b","yellow"],["#3cc84a","green"],["#2f7fe0","blue"],["#4b3fd0","indigo"],["#9b4ddb","violet"]];
 const SPEEDS={slow:1500,normal:900,fast:450};
 const SET_KEY="shithead-settings-v1";
-const BACKS=[["stripes","stripes"],["smudge","smudgenet"],["red","classic red"],["blue","classic blue"],["midnight","midnight"],["tartan","tartan"],["poo","poo"]];
-const DEFAULT_SETTINGS={theme:"classic",font:"Space Grotesk",scale:100,glow:"rainbow",speed:"normal",back:"stripes",sound:"on",buzz:"on",debug:"off",undo:"on",anim:"on"};
+const BACKS=[["smudge","smudgenet"],["stripes","stripes"],["red","classic red"],["blue","classic blue"],["midnight","midnight"],["tartan","tartan"],["poo","poo"]];
+const DEFAULT_SETTINGS={theme:"classic",font:"Space Grotesk",scale:100,glow:"rainbow",speed:"normal",back:"smudge",sound:"on",buzz:"on",debug:"off",undo:"on",anim:"on"};
 let appSet={...DEFAULT_SETTINGS};
 try{Object.assign(appSet,JSON.parse(localStorage.getItem(SET_KEY)||"{}"))}catch(e){}
+// 2026-12-05: smudgenet card backs are the new default; move anyone still on the old default (stripes) over once
+if(!appSet.backV){if(appSet.back==="stripes")appSet.back="smudge";appSet.backV=1;try{localStorage.setItem(SET_KEY,JSON.stringify(appSet))}catch(e){}}
 const saveAppSet=()=>{try{localStorage.setItem(SET_KEY,JSON.stringify(appSet))}catch(e){}};
 
 // logo: base image with 7 glow layers (red to violet). Every 3.6s the glow fades to the next colour over 1.4s,
@@ -1557,7 +1559,7 @@ function applyAppSettings(){
   r.setProperty("color-scheme",th.dark?"dark":"light");
   const meta=document.querySelector('meta[name="theme-color"]');if(meta)meta.content=th.bg;
   DELAY=SPEEDS[appSet.speed]||900;
-  document.documentElement.dataset.back=appSet.back||"stripes";
+  document.documentElement.dataset.back=appSet.back||"smudge";
   document.documentElement.classList.toggle("noanim",appSet.anim==="off");
   const lg=document.querySelector("#logoAnim img");if(lg&&lg.src)r.setProperty("--logo-url",`url("${lg.src}")`);
   logoAnim.set(appSet.glow);
@@ -1571,7 +1573,7 @@ function renderAppSettings(){
     <div class="sgroup"><b>text size</b><div class="srange"><span>a</span><input type="range" id="textScale" min="85" max="125" step="5" value="${appSet.scale}" aria-label="text size"><span style="font-size:1.3em">a</span><span>${appSet.scale}%</span></div></div>
     <div class="sgroup"><b>logo glow</b><div class="glows"><button type="button" class="glowtxt${appSet.glow==="rainbow"?" on":""}" data-glow="rainbow">rainbow</button>${GLOWS.map(([c,n],i)=>`<button type="button" class="glowbtn${String(appSet.glow)===String(i)?" on":""}" data-glow="${i}" style="background:${c}" aria-label="${n} glow"></button>`).join("")}<button type="button" class="glowtxt${appSet.glow==="off"?" on":""}" data-glow="off">off</button></div></div>
     <div class="sgroup"><b>sound, buzz and animations</b><div class="glows">${["on","off"].map(k=>`<button type="button" class="pill${(appSet.anim||"on")===k?" on":""}" data-anim="${k}">animations ${k}</button>`).join("")}${["on","off"].map(k=>`<button type="button" class="pill${(appSet.sound||"on")===k?" on":""}" data-sound="${k}">sound ${k}</button>`).join("")}${["on","off"].map(k=>`<button type="button" class="pill${(appSet.buzz||"on")===k?" on":""}" data-buzz="${k}">buzz ${k}</button>`).join("")}</div></div>
-    <div class="sgroup"><b>card backs</b><div class="backs">${BACKS.map(([id,l])=>`<button type="button" class="backbtn${(appSet.back||"stripes")===id?" on":""}" data-back="${id}" aria-label="${l} card back"><div class="card back" aria-hidden="true"></div>${l}</button>`).join("")}</div></div>
+    <div class="sgroup"><b>card backs</b><div class="backs">${BACKS.map(([id,l])=>`<button type="button" class="backbtn${(appSet.back||"smudge")===id?" on":""}" data-back="${id}" aria-label="${l} card back"><div class="card back" aria-hidden="true"></div>${l}</button>`).join("")}</div></div>
     <div class="sgroup"><b>computer players</b><div class="glows">${Object.keys(SPEEDS).map(k=>`<button type="button" class="pill${appSet.speed===k?" on":""}" data-speed="${k}">${k}</button>`).join("")}</div></div>
     <div class="sgroup"><b>step back button</b><div class="glows">${["on","off"].map(k=>`<button type="button" class="pill${(appSet.undo||"on")===k?" on":""}" data-undo="${k}">${k}</button>`).join("")}</div></div>
     <div class="sgroup"><b>debug</b><div class="glows">${["off","on"].map(k=>`<button type="button" class="pill${(appSet.debug||"off")===k?" on":""}" data-debug="${k}">open cards ${k}</button>`).join("")}</div><p class="sdesc">shows every hand and face-down card, for testing. not in online games.</p></div>
@@ -1593,7 +1595,7 @@ document.getElementById("settingsSheet").addEventListener("click",e=>{
   else if(b.dataset.sound){setApp("sound",b.dataset.sound);if(b.dataset.sound==="on")sfx("ding")}
   else if(b.dataset.buzz){setApp("buzz",b.dataset.buzz);if(b.dataset.buzz==="on")buzz(80)}
   else if(b.dataset.act==="settings-close")document.getElementById("settingsSheet").hidden=true;
-  else if(b.dataset.act==="settings-reset"){appSet={...DEFAULT_SETTINGS};saveAppSet();applyAppSettings();renderAppSettings()}
+  else if(b.dataset.act==="settings-reset"){appSet={...DEFAULT_SETTINGS,backV:1};saveAppSet();applyAppSettings();renderAppSettings()}
 });
 document.getElementById("settingsSheet").addEventListener("input",e=>{if(e.target.id==="textScale"){appSet.scale=+e.target.value;saveAppSet();applyAppSettings();e.target.nextElementSibling.nextElementSibling.textContent=appSet.scale+"%"}});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"){const sh=document.getElementById("settingsSheet");if(!sh.hidden){sh.hidden=true;e.stopImmediatePropagation()}}},true);
